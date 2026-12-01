@@ -10,7 +10,7 @@ bayes_mode(
   tol_mixp = 0,
   tol_x = sd(BayesMix$data)/10,
   tol_conv = 1e-08,
-  inside_range = TRUE,
+  inside_range = NULL,
   range = c(min(BayesMix$data), max(BayesMix$data))
 )
 }
@@ -30,11 +30,10 @@ If two modes are closer than \code{tol_x}, only the first estimated mode is kept
 
 \item{tol_conv}{(for continuous mixtures) Tolerance parameter for convergence of the algorithm; default is \code{1e-8}.}
 
-\item{inside_range}{Should modes outside of \code{range} be discarded? Default is \code{TRUE}.}
+\item{inside_range}{Discard modes outside \code{range}? By default, built-in count models keep
+all modes unless \code{range} is supplied. Other models default to \code{TRUE}.}
 
-\item{range}{limits of the support where modes are saved (if \code{inside_range} is \code{TRUE});
-default is \code{c(min(BayesMix$data), max(BayesMix$data))}.
-This sometimes occurs with very small components when K is large.}
+\item{range}{Interval for filtering modes; defaults to the observed data range when filtering.}
 }
 \value{
 A list of class \code{bayes_mode} containing:
@@ -46,7 +45,7 @@ A list of class \code{bayes_mode} containing:
 \item{p1}{Posterior probability of unimodality.}
 \item{p_nb_modes}{Matrix showing posterior probabilities for the number of modes.}
 \item{p_mode_loc}{Matrix showing posterior probabilities for mode locations.}
-\item{mix_density}{Mixture density at all locations in each draw.}
+\item{mix_density}{Mixture density on the mode-location grid, using normalized occupied weights when available.}
 \item{algo}{Algorithm used for mode estimation.}
 \item{range}{Range outside which modes are discarded if \code{inside_range} is \code{TRUE}.}
 \item{BayesMix}{\code{BayesMix}.}
@@ -57,6 +56,11 @@ Provides posterior probabilities of the number of modes and their locations.
 Under the hood it calls the function \code{\link[=mix_mode]{mix_mode()}} to find the modes in each MCMC draw.
 }
 \details{
+When allocation counts are available, only occupied components contribute to mode inference.
+Without occupancy information, all saved components are eligible. For Poisson and negative
+binomial mixtures (shifted or not), the search runs from zero to one past the rightmost
+component mode in each draw. An explicit range filters the resulting peaks.
+
 Each draw from the MCMC output after burnin, \eqn{\theta^{(d)}, \quad d = 1,...,D}, leads to a posterior predictive probability
 density/mass function:
 \deqn{p(y | \theta^{(d)}) =\sum_{k=1}^{K} \pi_k^{(d)} p(y | \theta_k^{(d)}).}
@@ -69,7 +73,7 @@ we compute the posterior probability for the number of modes being \eqn{M} as:
 \deqn{P(\#\text{modes}=M)=\frac{1}{D}\sum_{d=1}^{D}1(M^{(d)} = M).}
 Similarly, posterior probabilities for locations of the modes are given by:
 \deqn{P(y=\text{mode})=\frac{1}{D}\sum_{d=1}^{D} \sum_{m=1}^{M^{(d)}} 1(y = y_m^{(d)}),}
-for each location \eqn{y} in the range \eqn{[\min(y),\max(y)]}. Obviously,
+for each reported location \eqn{y}.
 continuous data are not defined on a discrete support;
 it is therefore necessary to choose a rounding decimal to discretize their support (with the \code{rd} argument).
 }

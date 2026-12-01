@@ -76,6 +76,9 @@ test_that("public draws preserve the density, likelihood and burn-in alignment",
   expect_identical(fit$N, fit$N_all[11:70, ])
   expect_equal(rowSums(fit$N), rep(length(values), nrow(fit$N)))
   expect_equal(rowSums(fit$N > 0), fit$state[, "Kplus"])
+  legacy <- fit
+  legacy$N <- NULL
+  expect_identical(occupied_mode_draws(legacy), occupied_mode_draws(fit))
   expect_identical(fit$mcmc, fit$mcmc_all[11:70, ])
   expect_equal(fit$cap_mass, mean(fit$state[, "K"] == cap))
   expect_true(any(fit$state[, "K"] > fit$state[, "Kplus"]))

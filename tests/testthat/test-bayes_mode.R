@@ -1,3 +1,26 @@
+test_that("count modes use occupied components and can exceed the sample maximum", {
+  pars <- c(eta1 = .5, eta2 = .3, eta3 = .2, kappa1 = 0, kappa2 = 49, kappa3 = 20,
+            mu1 = .1, mu2 = 2, mu3 = .1, rtilde1 = .25, rtilde2 = .25, rtilde3 = .25)
+  fit <- bayes_mixture(rbind(pars, pars), c(0, 49), dist = "shifted_neg_binomial")
+  fit$N <- rbind(c(1, 1, 0), c(0, 2, 0))
+  modes <- bayes_mode(fit)
+  expect_equal(unname(modes$modes), rbind(c(0, 50), c(50, NA)))
+  expect_equal(unname(modes$p_nb_modes), rbind(c(1, 2), c(.5, .5)))
+  expect_equal(modes$range, c(0, 51))
+  expect_equal(modes$mix_density$draw2, dnbinom(modes$mix_density$x - 49, size = 3, mu = 2))
+  expect_equal(unname(bayes_mode(fit, range = c(0, 49))$modes), matrix(c(0, NA), ncol = 1))
+  expect_equal(unname(bayes_mode(fit, range = c(5, 10))$p_nb_modes), matrix(c(0, 1), ncol = 1))
+  fit$N <- NULL
+  expect_true(20 %in% bayes_mode(fit)$modes)
+})
+
+test_that("continuous fits use draw-specific occupancy without changing the continuous finder", {
+  pars <- c(eta1 = .9, eta2 = .1, mu1 = -4, mu2 = 6, sigma1 = .5, sigma2 = .5)
+  fit <- bayes_mixture(rbind(pars, pars), c(-5, 7), dist = "normal")
+  fit$N <- rbind(c(2, 0), c(0, 2))
+  expect_equal(as.numeric(bayes_mode(fit)$modes), c(-4, 6))
+})
+
 test_that("zero-inflated fits support full and positive-count modes and plots", {
   observations = c(rep(0, 20), rep(4:12, 5))
   for (distribution in c("poisson", "neg_binomial", "shifted_poisson", "shifted_neg_binomial")) {
@@ -134,8 +157,8 @@ test_that("bayes_mode works with shifted poisson mixture", {
   
   mu = c(0,5)
   # data
-  y = c(rpois(100, 1) + mu[1],
-        rpois(100, 1) + mu[2])
+    y = c(rpois(100, 0.4) + mu[1],
+      rpois(100, 0.4) + mu[2])
   
   # estimation
   bayesmix = bayes_fit(data = y,

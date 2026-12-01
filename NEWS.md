@@ -1,4 +1,9 @@
 ## Development version
+* All SFM families update the Dirichlet concentration on the log scale and save
+	its draws in `alpha`. SFM and telescoping fits save allocation counts in `N`,
+	aligned with the weights; `_all` versions include burn-in. `mcmc` is unchanged
+	in shape. `bayes_mode()` excludes empty components when occupancy is known.
+	For built-in count models it searches beyond the data range by default.
 * `bayes_fit(sampler = "telescoping")` samples the total component count and
 	records the occupied count for all six component families. `K` caps the
 	total count; `K_init` sets its initial value. `state` contains the retained
@@ -6,7 +11,8 @@
 	The concentration defaults follow the `telescope` prior helpers: fixed at 1
 	for dynamic weights and Gamma(shape 1, rate 20) for static weights. Use
 	`concentration = "F_6_3"` for the paper's suggested dynamic clustering prior.
-	Empty components contribute to the saved density. SFM remains the default.
+	Empty components contribute to the fitted likelihood, but not the occupied-component
+	density reported by `bayes_mode()`. SFM remains the default.
 * With `sampler = "sfm"` only, shifted and unshifted Poisson and negative-binomial mixtures support `zero_inflated = TRUE`,
 	adding a fixed zero atom with an independent Beta prior controlled by `zero_a`
 	and `zero_b`. `K` specifies the count components; returned component 1 is the

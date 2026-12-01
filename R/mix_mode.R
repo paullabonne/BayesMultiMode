@@ -356,51 +356,19 @@ discrete_MF <- function(pars, pdf_func, range, type = "all"){
               msg = "type must be a string")
   assert_that(type %in% c("unique", "all"),
               msg = "type must be either 'unique' or 'all' ")
-  ##
-  
-  ##
-  x = range[1]:range[2]
-  ##
-  
-  ### Getting denisty
-  py = pdf_func_mix(x, pars, pdf_func)
-  
-  # change in the pdf
-  d_py = c(diff(py), 0)
-  
-  # where does the pdf decrease ?
-  x_decrease = x[d_py<0]
-  
-  if (length(x_decrease) == 0) {
+  peaks <- discrete_peaks(pars, pdf_func, range)
+  if (type == "unique") vapply(peaks, max, numeric(1)) else unlist(peaks, use.names = FALSE)
+}
+
+discrete_peaks <- function(pars, pdf_func, range) {
+  grid <- range[1]:range[2]
+  runs <- rle(pdf_func_mix(grid, pars, pdf_func))
+  slopes <- diff(runs$values)
+  peaks <- which(c(TRUE, slopes > 0) & c(slopes < 0, FALSE))
+  if (!length(peaks)) {
     stop("The mixture pmf does not peak in the range provided; no modes can be found.")
   }
-  
-  # Only keep the points where the pdf starts to decrease; these are modes
-  d2_py = c(0, x_decrease[-1] - x_decrease[-length(x_decrease)])
-  x_decrease = x_decrease[which(d2_py!=1)]
-  
-  # get consecutive equal-height runs
-  run_id = cumsum(c(TRUE, diff(py) != 0))
-  
-  # get all the points at these peaks (there might be flat modes) 
-  loc_modes = x[run_id %in% run_id[x %in% x_decrease]]
-  
-  if (length(loc_modes) != length(x_decrease)) {
-    warning("Some modes are flat.")
-  }
-  
-  modes = rep(NA_real_, length(x))
-
-  if (type == "unique") {
-    modes[1:length(x_decrease)] = x_decrease
-  }
-  
-  if (type == "all") {
-    modes[1:length(loc_modes)] = loc_modes
-  }
-  
-  modes = modes[!is.na(modes)]
-  
-  
-  return(modes)
+  ends <- cumsum(runs$lengths)
+  if (any(runs$lengths[peaks] > 1L)) warning("Some modes are flat.")
+  lapply(peaks, function(peak) grid[seq.int(ends[peak] - runs$lengths[peak] + 1L, ends[peak])])
 }

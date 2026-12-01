@@ -154,16 +154,15 @@ plot.bayes_mode <- function(x, graphs = c("p1", "number", "loc"), draw = NULL, .
                             "inferior to the number of MCMC draws in",
                             deparse(substitute(x))))
     
-    mix = mixture(BayesMix$mcmc[draw,],
+    mix = mixture(occupied_mode_draws(BayesMix, draw)[1, ],
                   dist = BayesMix$dist,
                   pdf_func = BayesMix$pdf_func,
                   dist_type = BayesMix$dist_type,
                   loc = BayesMix$loc,
                   range = x$range)
     
-    modes = mix_mode(mix, inside_range = F)
-    
-    plot(modes)
+    plot(mix, ...)
+    abline(v = stats::na.omit(x$modes[draw, ]), col = "red")
   } else {
     assert_that(is.vector(graphs) & is.character(graphs),
                 msg = "graphs should be a character vector")

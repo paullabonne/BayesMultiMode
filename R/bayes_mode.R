@@ -14,10 +14,9 @@
 #' where data is the vector of observations from `BayesMix`.
 #' If two modes are closer than `tol_x`, only the first estimated mode is kept.
 #' @param tol_conv (for continuous mixtures) Tolerance parameter for convergence of the algorithm; default is `1e-8`.
-#' @param inside_range Should modes outside of `range` be discarded? Default is `TRUE`.
-#' @param range limits of the support where modes are saved (if `inside_range` is `TRUE`);
-#' default is `c(min(BayesMix$data), max(BayesMix$data))`.
-#' This sometimes occurs with very small components when K is large.  
+#' @param inside_range Discard modes outside `range`? By default, built-in count models keep
+#' all modes unless `range` is supplied. Other models default to `TRUE`.
+#' @param range Interval for filtering modes; defaults to the observed data range when filtering.
 #' @return A list of class `bayes_mode` containing:
 #'  \item{data}{From `BayesMix`.}
 #'  \item{dist}{From `BayesMix`.}
@@ -27,12 +26,17 @@
 #'  \item{p1}{Posterior probability of unimodality.}
 #'  \item{p_nb_modes}{Matrix showing posterior probabilities for the number of modes.}
 #'  \item{p_mode_loc}{Matrix showing posterior probabilities for mode locations.}
-#'  \item{mix_density}{Mixture density at all locations in each draw.}
+#'  \item{mix_density}{Mixture density on the mode-location grid, using normalized occupied weights when available.}
 #'  \item{algo}{Algorithm used for mode estimation.}
 #'  \item{range}{Range outside which modes are discarded if `inside_range` is `TRUE`.}
 #'  \item{BayesMix}{`BayesMix`.}
 #' 
 #' @details
+#' When allocation counts are available, only occupied components contribute to mode inference.
+#' Without occupancy information, all saved components are eligible. For Poisson and negative
+#' binomial mixtures (shifted or not), the search runs from zero to one past the rightmost
+#' component mode in each draw. An explicit range filters the resulting peaks.
+#'
 #' Each draw from the MCMC output after burnin, \eqn{\theta^{(d)}, \quad d = 1,...,D}, leads to a posterior predictive probability
 #' density/mass function: 
 #' \deqn{p(y | \theta^{(d)}) =\sum_{k=1}^{K} \pi_k^{(d)} p(y | \theta_k^{(d)}).}
@@ -45,7 +49,7 @@
 #' \deqn{P(\#\text{modes}=M)=\frac{1}{D}\sum_{d=1}^{D}1(M^{(d)} = M).}
 #' Similarly, posterior probabilities for locations of the modes are given by:
 #' \deqn{P(y=\text{mode})=\frac{1}{D}\sum_{d=1}^{D} \sum_{m=1}^{M^{(d)}} 1(y = y_m^{(d)}),}
-#' for each location \eqn{y} in the range \eqn{[\min(y),\max(y)]}. Obviously,
+#' for each reported location \eqn{y}.
 #' continuous data are not defined on a discrete support;
 #' it is therefore necessary to choose a rounding decimal to discretize their support (with the \code{rd} argument).
 #' 
@@ -130,7 +134,7 @@
 #' # summary(BayesMode)
 #'
 #' @export
-bayes_mode <- function(BayesMix, rd = 1, tol_mixp = 0, tol_x = sd(BayesMix$data)/10, tol_conv = 1e-8, inside_range = TRUE, range = c(min(BayesMix$data), max(BayesMix$data))) {
+bayes_mode <- function(BayesMix, rd = 1, tol_mixp = 0, tol_x = sd(BayesMix$data)/10, tol_conv = 1e-8, inside_range = NULL, range = c(min(BayesMix$data), max(BayesMix$data))) {
   assert_that(inherits(BayesMix, "bayes_mixture"), msg = "BayesMix should be an object of class bayes_mixture")
   assert_that(all(c("data", "mcmc", "mcmc_all",
                     "loglik", "K", "dist",
@@ -139,23 +143,25 @@ bayes_mode <- function(BayesMix, rd = 1, tol_mixp = 0, tol_x = sd(BayesMix$data)
               msg = "BayesMix is not a proper bayes_mixture object.") 
   
   assert_that(is.scalar(rd), rd >= 0, round(rd) == rd, msg = "rd should be an integer greater or equal than zero")
-  assert_that(is.scalar(tol_x) & tol_x > 0, msg = "tol_x should be a positive scalar")
+  if (BayesMix$dist_type == "continuous") assert_that(is.scalar(tol_x) & tol_x > 0, msg = "tol_x should be a positive scalar")
   assert_that(is.scalar(tol_mixp) & tol_mixp >= 0 & tol_mixp < 1, msg = "tol_mixp should be a positive scalar between 0 and 1")
   assert_that(is.scalar(tol_conv) & tol_conv > 0, msg = "tol_conv should be a positive scalar")
   
   dist = BayesMix$dist
   data = BayesMix$data
-  mcmc = BayesMix$mcmc
+  mcmc = occupied_mode_draws(BayesMix)
   dist_type = BayesMix$dist_type
   pdf_func = BayesMix$pdf_func
   pars_names = BayesMix$pars_names
   loc = BayesMix$loc
+  count_family <- dist %in% c("poisson", "shifted_poisson", "neg_binomial", "shifted_neg_binomial")
+  if (is.null(inside_range)) inside_range <- !count_family || !missing(range)
   
     assert_that(is.vector(range) & length(range) == 2,
                 msg = "range should be a vector of length 2")
     assert_that(all(is.finite(range)),
                 msg = "lower and upper limits of range should be finite")
-    assert_that(range[2] > range[1],
+    assert_that(range[2] > range[1] || (count_family && range[2] == range[1]),
                 msg = "upper limit of range not greater than lower limit")
     
     if (dist %in% c("poisson", "shifted_poisson", "neg_binomial", "shifted_neg_binomial")) {
@@ -163,21 +169,16 @@ bayes_mode <- function(BayesMix, rd = 1, tol_mixp = 0, tol_x = sd(BayesMix$data)
                   msg = "lower limit should be greater or equal than zero when using the Poisson, shifted Poisson, negative binomial or shifted negative binomial.")
     }
   
-  modes = t(apply(mcmc, 1, mix_mode_estimates, dist = dist,
+  if (dist_type == "continuous") {
+    modes = t(apply(mcmc, 1, mix_mode_estimates, dist = dist,
                   pdf_func = pdf_func, dist_type = dist_type,
                   tol_mixp = tol_mixp, tol_x = tol_x, tol_conv = tol_conv,
                   loc = loc, range = range,
                   inside_range = inside_range))
 
-  # Number of modes 
-  n_modes = apply(!is.na(modes),1,sum) # number of modes in each MCMC draw
-  modes = matrix(modes[, 1:max(n_modes)], nrow = nrow(mcmc))
-  colnames(modes) = paste('mode',1:max(n_modes))
-
-  vec_modes = as.vector(modes)
-  vec_modes = vec_modes[!is.na(vec_modes)]
-  
-  if (dist_type == "continuous") {
+    n_modes = rowSums(!is.na(modes))
+    modes = modes[, seq_len(max(n_modes)), drop = FALSE]
+    vec_modes = modes[!is.na(modes)]
     if (!is.na(dist) & dist == "normal") {
       algo = "fixed-point"
     } else {
@@ -189,24 +190,28 @@ bayes_mode <- function(BayesMix, rd = 1, tol_mixp = 0, tol_x = sd(BayesMix$data)
   }
   
   if (dist_type == "discrete") {
-    mode_range = min(vec_modes):max(vec_modes)
-    
-    # unique modes to calculate post probs of number of modes
-    modes <-  t(apply(mcmc,1,FUN = mix_mode_estimates,
-                      range = range,
-                      dist = dist,
-                      dist_type = dist_type,
-                      tol_mixp = tol_mixp,
-                      tol_x = tol_x,
-                      tol_conv = tol_conv,
-                      type = "unique",
-                      pdf_func = pdf_func,
-                      inside_range = inside_range))
-    
-    n_modes = apply(!is.na(modes),1,sum)
-    
+    draws <- lapply(seq_len(nrow(mcmc)), function(draw) {
+      pars <- na.omit(vec_to_mat(mcmc[draw, ], pars_names))
+      threshold <- min(tol_mixp, max(pars[, "eta"]))
+      pars <- pars[pars[, "eta"] >= threshold, , drop = FALSE]
+      grid <- if (count_family) count_mode_range(pars) else range
+      peaks <- discrete_peaks(pars, pdf_func, grid)
+      if (inside_range) {
+        peaks <- lapply(peaks, function(peak) peak[peak >= range[1] & peak <= range[2]])
+        peaks <- peaks[lengths(peaks) > 0L]
+      }
+      list(peaks = peaks, upper = grid[2])
+    })
+    peaks <- lapply(draws, `[[`, "peaks")
+    n_modes <- lengths(peaks)
+    modes <- matrix(NA_real_, nrow(mcmc), max(n_modes))
+    for (draw in seq_along(peaks)) modes[draw, seq_len(n_modes[draw])] <- vapply(peaks[[draw]], max, numeric(1))
+    vec_modes <- unlist(peaks, use.names = FALSE)
+    if (count_family && !inside_range) range <- c(0, max(range[2], vapply(draws, `[[`, numeric(1), "upper")))
+    mode_range <- if (length(vec_modes)) min(vec_modes):max(vec_modes) else range[1]:range[2]
     algo = "discrete"
   }
+  if (ncol(modes)) colnames(modes) <- paste("mode", seq_len(ncol(modes)))
   
   ### Posterior probability of being a mode for each location
   sum_modes = unlist(lapply(mode_range,
@@ -266,6 +271,35 @@ bayes_mode <- function(BayesMix, rd = 1, tol_mixp = 0, tol_x = sd(BayesMix$data)
 }
 
 #' @keywords internal
+occupied_mode_draws <- function(fit, rows = seq_len(nrow(fit$mcmc))) {
+  draws <- fit$mcmc[rows, , drop = FALSE]
+  if (!is.null(fit[["N"]])) {
+    occupied <- fit$N[rows, , drop = FALSE] > 0
+  } else if (identical(fit$sampler, "telescoping")) {
+    occupied <- outer(fit$state[rows, "Kplus"], seq_len(fit$K), `>=`)
+  } else {
+    return(draws)
+  }
+  for (field in fit$pars_names) {
+    columns <- grep(paste0("^", field, "[0-9]*$"), colnames(draws))
+    draws[, columns] <- replace(draws[, columns, drop = FALSE], !occupied, NA_real_)
+  }
+  weights <- grep("^eta[0-9]*$", colnames(draws))
+  draws[, weights] <- draws[, weights, drop = FALSE] / rowSums(draws[, weights, drop = FALSE], na.rm = TRUE)
+  draws
+}
+
+count_mode_range <- function(pars) {
+  if ("lambda" %in% colnames(pars)) {
+    locations <- floor(pars[, "lambda"])
+  } else {
+    size <- (1 - pars[, "rtilde"]) / pars[, "rtilde"]
+    locations <- floor(pmax(0, pars[, "mu"] * (1 - 1 / size)))
+  }
+  if ("kappa" %in% colnames(pars)) locations <- locations + pars[, "kappa"]
+  c(0, max(locations) + 1)
+}
+
 mix_mode_estimates <- function(mcmc, dist = NA_character_, dist_type = NA_character_,
                                tol_mixp, tol_x, tol_conv,
                                pdf_func = NULL, type = "all", range = NULL,
