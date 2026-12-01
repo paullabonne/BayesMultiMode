@@ -5,10 +5,8 @@
 #' 
 #' @export
 summary.bayes_mode <- function(object, ...) {
-  modes = object$modes
-  
-  p1 = object$p1
-  cat("Posterior probability of multimodality is", 1-p1, "\n")
+  counts <- object$p_nb_modes
+  cat("Posterior probability of multimodality is", sum(counts[2, counts[1, ] > 1]), "\n")
   
   cat("\nInference results on the number of modes:")
   cat("\n  p_nb_modes")

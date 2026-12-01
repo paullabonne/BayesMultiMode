@@ -14,9 +14,10 @@
 #' where data is the vector of observations from `BayesMix`.
 #' If two modes are closer than `tol_x`, only the first estimated mode is kept.
 #' @param tol_conv (for continuous mixtures) Tolerance parameter for convergence of the algorithm; default is `1e-8`.
-#' @param inside_range Discard modes outside `range`? By default, built-in count models keep
-#' all modes unless `range` is supplied. Other models default to `TRUE`.
-#' @param range Interval for filtering modes; defaults to the observed data range when filtering.
+#' @param inside_range Report only mode locations within `range` (default `TRUE`).
+#' If any locations are excluded, one warning gives the number of affected draws.
+#' Set to `FALSE` to report all detected modes.
+#' @param range Inclusive reporting interval; defaults to the observed data range.
 #' @return A list of class `bayes_mode` containing:
 #'  \item{data}{From `BayesMix`.}
 #'  \item{dist}{From `BayesMix`.}
@@ -35,7 +36,8 @@
 #' When allocation counts are available, only occupied components contribute to mode inference.
 #' Without occupancy information, all saved components are eligible. For Poisson and negative
 #' binomial mixtures (shifted or not), the search runs from zero to one past the rightmost
-#' component mode in each draw. An explicit range filters the resulting peaks.
+#' component mode in each draw, regardless of the reporting interval. Mode counts and
+#' location probabilities use only the reported peaks; a draw may have zero such peaks.
 #'
 #' Each draw from the MCMC output after burnin, \eqn{\theta^{(d)}, \quad d = 1,...,D}, leads to a posterior predictive probability
 #' density/mass function: 
@@ -134,7 +136,7 @@
 #' # summary(BayesMode)
 #'
 #' @export
-bayes_mode <- function(BayesMix, rd = 1, tol_mixp = 0, tol_x = sd(BayesMix$data)/10, tol_conv = 1e-8, inside_range = NULL, range = c(min(BayesMix$data), max(BayesMix$data))) {
+bayes_mode <- function(BayesMix, rd = 1, tol_mixp = 0, tol_x = sd(BayesMix$data)/10, tol_conv = 1e-8, inside_range = TRUE, range = c(min(BayesMix$data), max(BayesMix$data))) {
   assert_that(inherits(BayesMix, "bayes_mixture"), msg = "BayesMix should be an object of class bayes_mixture")
   assert_that(all(c("data", "mcmc", "mcmc_all",
                     "loglik", "K", "dist",
@@ -155,7 +157,7 @@ bayes_mode <- function(BayesMix, rd = 1, tol_mixp = 0, tol_x = sd(BayesMix$data)
   pars_names = BayesMix$pars_names
   loc = BayesMix$loc
   count_family <- dist %in% c("poisson", "shifted_poisson", "neg_binomial", "shifted_neg_binomial")
-  if (is.null(inside_range)) inside_range <- !count_family || !missing(range)
+  if (is.null(inside_range)) inside_range <- TRUE
   
     assert_that(is.vector(range) & length(range) == 2,
                 msg = "range should be a vector of length 2")
@@ -170,23 +172,18 @@ bayes_mode <- function(BayesMix, rd = 1, tol_mixp = 0, tol_x = sd(BayesMix$data)
     }
   
   if (dist_type == "continuous") {
-    modes = t(apply(mcmc, 1, mix_mode_estimates, dist = dist,
-                  pdf_func = pdf_func, dist_type = dist_type,
-                  tol_mixp = tol_mixp, tol_x = tol_x, tol_conv = tol_conv,
-                  loc = loc, range = range,
-                  inside_range = inside_range))
-
-    n_modes = rowSums(!is.na(modes))
-    modes = modes[, seq_len(max(n_modes)), drop = FALSE]
-    vec_modes = modes[!is.na(modes)]
+    peaks <- lapply(seq_len(nrow(mcmc)), function(draw) {
+      locations <- mix_mode_estimates(mcmc[draw, ], dist = dist, pdf_func = pdf_func,
+        dist_type = dist_type, tol_mixp = tol_mixp, tol_x = tol_x, tol_conv = tol_conv,
+        loc = loc, range = range, inside_range = FALSE)
+      as.list(locations[!is.na(locations)])
+    })
     if (!is.na(dist) & dist == "normal") {
       algo = "fixed-point"
     } else {
       algo = "Modal Expectation-Maximization (MEM)"
     }
     
-    vec_modes = round(vec_modes, rd)
-    mode_range = seq(min(vec_modes), max(vec_modes), by = 10^-rd)
   }
   
   if (dist_type == "discrete") {
@@ -196,20 +193,40 @@ bayes_mode <- function(BayesMix, rd = 1, tol_mixp = 0, tol_x = sd(BayesMix$data)
       pars <- pars[pars[, "eta"] >= threshold, , drop = FALSE]
       grid <- if (count_family) count_mode_range(pars) else range
       peaks <- discrete_peaks(pars, pdf_func, grid)
-      if (inside_range) {
-        peaks <- lapply(peaks, function(peak) peak[peak >= range[1] & peak <= range[2]])
-        peaks <- peaks[lengths(peaks) > 0L]
-      }
       list(peaks = peaks, upper = grid[2])
     })
     peaks <- lapply(draws, `[[`, "peaks")
-    n_modes <- lengths(peaks)
-    modes <- matrix(NA_real_, nrow(mcmc), max(n_modes))
-    for (draw in seq_along(peaks)) modes[draw, seq_len(n_modes[draw])] <- vapply(peaks[[draw]], max, numeric(1))
-    vec_modes <- unlist(peaks, use.names = FALSE)
     if (count_family && !inside_range) range <- c(0, max(range[2], vapply(draws, `[[`, numeric(1), "upper")))
-    mode_range <- if (length(vec_modes)) min(vec_modes):max(vec_modes) else range[1]:range[2]
     algo = "discrete"
+  }
+  if (inside_range) {
+    outside <- vapply(peaks, function(draw_peaks) {
+      locations <- unlist(draw_peaks, use.names = FALSE)
+      any(locations < range[1] | locations > range[2])
+    }, logical(1))
+    if (any(outside)) {
+      warning(sprintf(paste0("Mode locations outside the reporting range [%g, %g] were excluded in %d of %d retained draws. ",
+        "If those locations are implausible, consider choosing a different distribution."),
+        range[1], range[2], sum(outside), length(peaks)), call. = FALSE)
+      peaks[outside] <- lapply(peaks[outside], function(draw_peaks) {
+        clipped <- lapply(draw_peaks, function(peak) peak[peak >= range[1] & peak <= range[2]])
+        clipped[lengths(clipped) > 0L]
+      })
+    }
+  }
+  n_modes <- lengths(peaks)
+  modes <- matrix(NA_real_, nrow(mcmc), max(n_modes))
+  for (draw in seq_along(peaks)) modes[draw, seq_len(n_modes[draw])] <- vapply(peaks[[draw]], max, numeric(1))
+  vec_modes <- unlist(peaks, use.names = FALSE)
+  if (dist_type == "continuous") {
+    vec_modes <- round(as.numeric(vec_modes), rd)
+    mode_range <- if (length(vec_modes)) seq(min(vec_modes), max(vec_modes), by = 10^-rd) else range
+    if (inside_range) {
+      vec_modes <- pmin(pmax(vec_modes, range[1]), range[2])
+      mode_range <- unique(pmin(pmax(mode_range, range[1]), range[2]))
+    }
+  } else {
+    mode_range <- if (length(vec_modes)) min(vec_modes):max(vec_modes) else range[1]:range[2]
   }
   if (ncol(modes)) colnames(modes) <- paste("mode", seq_len(ncol(modes)))
   

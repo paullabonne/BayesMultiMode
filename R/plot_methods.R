@@ -169,13 +169,11 @@ plot.bayes_mode <- function(x, graphs = c("p1", "number", "loc"), draw = NULL, .
     assert_that(sum(graphs %in% c("p1", "number", "loc"))>=1,
                 msg = "graphs should include at least p1, number or loc")
     
-    modes = x$modes
-    p1 = x$p1
     p_nb_modes = x$p_nb_modes
     p_mode_loc = x$p_mode_loc
     
     df_g0 = tibble(Pb = "Pb",
-                   value = (1-p1))
+                   value = sum(p_nb_modes[2, p_nb_modes[1, ] > 1]))
     
     g0 = ggplot(data=df_g0, aes(x=Pb, y=value)) +
       ggtitle("Nb. modes > 1") +

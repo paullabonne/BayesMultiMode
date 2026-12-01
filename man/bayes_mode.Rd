@@ -10,7 +10,7 @@ bayes_mode(
   tol_mixp = 0,
   tol_x = sd(BayesMix$data)/10,
   tol_conv = 1e-08,
-  inside_range = NULL,
+  inside_range = TRUE,
   range = c(min(BayesMix$data), max(BayesMix$data))
 )
 }
@@ -30,10 +30,11 @@ If two modes are closer than \code{tol_x}, only the first estimated mode is kept
 
 \item{tol_conv}{(for continuous mixtures) Tolerance parameter for convergence of the algorithm; default is \code{1e-8}.}
 
-\item{inside_range}{Discard modes outside \code{range}? By default, built-in count models keep
-all modes unless \code{range} is supplied. Other models default to \code{TRUE}.}
+\item{inside_range}{Report only mode locations within \code{range} (default \code{TRUE}).
+If any locations are excluded, one warning gives the number of affected draws.
+Set to \code{FALSE} to report all detected modes.}
 
-\item{range}{Interval for filtering modes; defaults to the observed data range when filtering.}
+\item{range}{Inclusive reporting interval; defaults to the observed data range.}
 }
 \value{
 A list of class \code{bayes_mode} containing:
@@ -59,7 +60,8 @@ Under the hood it calls the function \code{\link[=mix_mode]{mix_mode()}} to find
 When allocation counts are available, only occupied components contribute to mode inference.
 Without occupancy information, all saved components are eligible. For Poisson and negative
 binomial mixtures (shifted or not), the search runs from zero to one past the rightmost
-component mode in each draw. An explicit range filters the resulting peaks.
+component mode in each draw, regardless of the reporting interval. Mode counts and
+location probabilities use only the reported peaks; a draw may have zero such peaks.
 
 Each draw from the MCMC output after burnin, \eqn{\theta^{(d)}, \quad d = 1,...,D}, leads to a posterior predictive probability
 density/mass function:

@@ -1,17 +1,23 @@
-test_that("count modes use occupied components and can exceed the sample maximum", {
+test_that("count modes are searched beyond the data but reported within the range", {
   pars <- c(eta1 = .5, eta2 = .3, eta3 = .2, kappa1 = 0, kappa2 = 49, kappa3 = 20,
             mu1 = .1, mu2 = 2, mu3 = .1, rtilde1 = .25, rtilde2 = .25, rtilde3 = .25)
   fit <- bayes_mixture(rbind(pars, pars), c(0, 49), dist = "shifted_neg_binomial")
-  fit$N <- rbind(c(1, 1, 0), c(0, 2, 0))
-  modes <- bayes_mode(fit)
-  expect_equal(unname(modes$modes), rbind(c(0, 50), c(50, NA)))
-  expect_equal(unname(modes$p_nb_modes), rbind(c(1, 2), c(.5, .5)))
-  expect_equal(modes$range, c(0, 51))
-  expect_equal(modes$mix_density$draw2, dnbinom(modes$mix_density$x - 49, size = 3, mu = 2))
-  expect_equal(unname(bayes_mode(fit, range = c(0, 49))$modes), matrix(c(0, NA), ncol = 1))
-  expect_equal(unname(bayes_mode(fit, range = c(5, 10))$p_nb_modes), matrix(c(0, 1), ncol = 1))
+  fit$N <- rbind(c(1, 1, 0), c(2, 0, 0))
+  expect_warning(modes <- bayes_mode(fit), "outside the reporting range \\[0, 49\\].*1 of 2.*different distribution")
+  expect_equal(as.numeric(modes$modes), c(0, 0))
+  expect_equal(modes$p1, 1)
+  expect_equal(unname(modes$p_mode_loc), matrix(c(0, 1), ncol = 1))
+  expect_no_warning(full <- bayes_mode(fit, inside_range = FALSE))
+  expect_equal(unname(full$modes), rbind(c(0, 50), c(0, NA)))
+  expect_equal(full$mix_density$draw2, dnbinom(full$mix_density$x, size = 3, mu = .1))
+  expect_no_warning(endpoint <- bayes_mode(fit, range = c(0, 50)))
+  expect_identical(endpoint$modes, full$modes)
+  expect_warning(none <- bayes_mode(fit, range = c(5, 10)), "2 of 2 retained draws")
+  expect_equal(unname(none$p_nb_modes), matrix(c(0, 1), ncol = 1))
+  expect_output(summary(none), "multimodality is 0")
+  expect_equal(plot(none, graphs = "p1")$data$value, 0)
   fit$N <- NULL
-  expect_true(20 %in% bayes_mode(fit)$modes)
+  expect_true(20 %in% bayes_mode(fit, inside_range = FALSE)$modes)
 })
 
 test_that("continuous fits use draw-specific occupancy without changing the continuous finder", {
@@ -19,6 +25,8 @@ test_that("continuous fits use draw-specific occupancy without changing the cont
   fit <- bayes_mixture(rbind(pars, pars), c(-5, 7), dist = "normal")
   fit$N <- rbind(c(2, 0), c(0, 2))
   expect_equal(as.numeric(bayes_mode(fit)$modes), c(-4, 6))
+  expect_warning(none <- bayes_mode(fit, range = c(0, 1)), "2 of 2 retained draws")
+  expect_equal(unname(none$p_nb_modes), matrix(c(0, 1), ncol = 1))
 })
 
 test_that("zero-inflated fits support full and positive-count modes and plots", {
@@ -31,7 +39,7 @@ test_that("zero-inflated fits support full and positive-count modes and plots", 
     expect_s3_class(modes, "bayes_mode")
     expect_true(all(modes$modes[, 1] == 0))
     expect_true(all(is.finite(as.matrix(modes$mix_density))))
-    positive_modes = bayes_mode(fit, range = c(1, max(observations)))
+    expect_warning(positive_modes <- bayes_mode(fit, range = c(1, max(observations))), "outside the reporting range")
     expect_true(all(positive_modes$modes[!is.na(positive_modes$modes)] >= 1))
     expect_equal(sum(positive_modes$p_nb_modes[2, ]), 1)
     for (graph in list(plot(fit, draws = 3), plot(modes), plot(modes, graphs = "loc"))) {

@@ -3,7 +3,9 @@
 	its draws in `alpha`. SFM and telescoping fits save allocation counts in `N`,
 	aligned with the weights; `_all` versions include burn-in. `mcmc` is unchanged
 	in shape. `bayes_mode()` excludes empty components when occupancy is known.
-	For built-in count models it searches beyond the data range by default.
+	For built-in count models it still searches beyond the observed data range,
+	but reports only peaks within that range by default. A single warning gives
+	the number of affected draws. Use `inside_range = FALSE` to report all peaks.
 * `bayes_fit(sampler = "telescoping")` samples the total component count and
 	records the occupied count for all six component families. `K` caps the
 	total count; `K_init` sets its initial value. `state` contains the retained
