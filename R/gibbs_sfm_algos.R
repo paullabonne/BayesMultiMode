@@ -1250,12 +1250,13 @@ post_e0 <- function(e0,nu0_p,S0_p,p = NULL, log = FALSE, counts = NULL) {
 #' @keywords internal
 draw_e0 <- function(e0,nu0,S0,p = NULL, counts = NULL){
   # Define terms
-  e0hat = e0 + rnorm(1, 0, 0.1) # Draw a candidate from Random walk proposal
+  log_step = rnorm(1, 0, 1)
+  e0hat = exp(log(e0) + log_step)
   if (!is.finite(e0hat) || e0hat <= 0) {
     return(list(e0, 0))
   }
   log_ratio = post_e0(e0hat, nu0, S0, p, log = TRUE, counts = counts) -
-    post_e0(e0, nu0, S0, p, log = TRUE, counts = counts)
+    post_e0(e0, nu0, S0, p, log = TRUE, counts = counts) + log_step
   if (!is.finite(log_ratio)) stop("Non-finite concentration log acceptance ratio.")
   # MH Step
   rand = runif(1, min = 0, max = 1) # Random draw from unifrom (0,1)

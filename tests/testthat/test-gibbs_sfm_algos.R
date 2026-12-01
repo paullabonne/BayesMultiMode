@@ -440,15 +440,22 @@ test_that("concentration updates use a finite log ratio", {
   update = draw_e0
   update_env = new.env(parent = environment(update))
   environment(update) = update_env
-  candidate = 0.3
-  update_env$rnorm = function(...) candidate - 0.2
+  step = log(0.3 / 0.2)
+  update_env$rnorm = function(n, mean, sd) {
+    expect_equal(c(mean, sd), c(0, 1))
+    step
+  }
   update_env$runif = function(...) 0
   weights = c(0.9, rep(0.1 / 999, 999))
   result = update(0.2, 2, 0.5, weights)
   expect_equal(result, list(0.3, 1))
 
-  candidate = -0.1
+  update_env$post_e0 = function(...) 0
+  step = log(0.5)
+  update_env$runif = function(...) 0.75
   expect_equal(update(0.2, 2, 0.5, weights), list(0.2, 0))
+  update_env$runif = function(...) 0.25
+  expect_equal(update(0.2, 2, 0.5, weights), list(0.1, 1))
 })
 
 test_that("shift updates reject candidates outside conditional support", {
