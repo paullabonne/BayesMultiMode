@@ -8,6 +8,14 @@
 #' @importFrom sn dsn
 
 # wrapper
+sfm_draws <- function(draws, counts, concentration, n_obs, zero_inflated = FALSE) {
+  if (zero_inflated) counts <- cbind(as.integer(n_obs - rowSums(counts)), counts)
+  colnames(counts) <- paste0("eta", seq_len(ncol(counts)))
+  attr(draws, "N") <- counts
+  attr(draws, "alpha") <- concentration
+  draws
+}
+
 #' @keywords internal
 gibbs_SFM <- function(y,
                       K,
@@ -70,6 +78,8 @@ gibbs_SFM_normal <- function(y,
   mu = matrix(NA_real_, nb_iter, K)
   sigma2 = matrix(NA_real_, nb_iter, K)
   eta = matrix(NA_real_, nb_iter, K)
+  counts = matrix(NA_integer_, nb_iter, K)
+  concentration = rep(NA_real_, nb_iter)
   lp = matrix(0, nb_iter, 1)
   
   # initialisation
@@ -92,6 +102,8 @@ gibbs_SFM_normal <- function(y,
     ## a. sample component proportion
     N = colSums(S)
     e0 = draw_e0(e0, a0, 1/A0, counts = N)[[1]]
+    counts[m, ] = as.integer(N)
+    concentration[m] = e0
     eta[m, ] = rdirichlet(1, e0 + N) 
     
     probs = matrix(NA, length(y), K)
@@ -144,7 +156,7 @@ gibbs_SFM_normal <- function(y,
   }
   colnames(mcmc)[ncol(mcmc)] = "loglik"
   
-  return(mcmc)
+  sfm_draws(mcmc, counts, concentration, length(y))
 }
 
 draw_normal_component <- function(values, previous_mu, rate, priors) {
@@ -194,6 +206,8 @@ gibbs_SFM_poisson <- function(y,
   # storage matrices
   lambda = matrix(data=NA,nrow=nb_iter,ncol=K) # lambda
   eta = matrix(data=NA,nrow=nb_iter,ncol=K)   # probabilities
+  counts = matrix(NA_integer_, nb_iter, K)
+  concentration = numeric(nb_iter)
   probs = matrix(data=NaN,nrow=n_obs,ncol=K) # Storage for probabilities  
   lp = matrix(0, nb_iter, 1)
   zero_prob = numeric(nb_iter)
@@ -207,6 +221,8 @@ gibbs_SFM_poisson <- function(y,
     
     ## sample component proportion
     e0 = draw_e0(e0, a0, 1/A0, counts = N)[[1]]
+    counts[m, ] = as.integer(N)
+    concentration[m] = e0
     eta[m, ] = rdirichlet(1, e0 + N) 
     
     for (k in 1:K){
@@ -263,7 +279,7 @@ gibbs_SFM_poisson <- function(y,
   colnames(mcmc)[ncol(mcmc)] = "loglik"
   
   # Return output   
-  return(mcmc)
+  sfm_draws(mcmc, counts, concentration, n_obs, zero_inflated)
 }
 
 skew_normal_design <- function(values, xi, psi, variance) {
@@ -304,6 +320,8 @@ gibbs_SFM_skew_n <- function(y,
   xi = matrix(NA, nb_iter, K)
   omega = matrix(NA, nb_iter, K)
   alpha = matrix(NA, nb_iter, K)
+  counts = matrix(NA_integer_, nb_iter, K)
+  concentration = numeric(nb_iter)
   eta = matrix(NA, nb_iter, K)
   lp = matrix(0, nb_iter, 1)
   
@@ -338,6 +356,8 @@ gibbs_SFM_skew_n <- function(y,
     ## a.1 sample component proportion
     N = colSums(S)
     e0 = draw_e0(e0, a0, 1/A0, counts = N)[[1]]
+    counts[m, ] = as.integer(N)
+    concentration[m] = e0
     eta[m, ] = rdirichlet(1, e0 + N) 
     
     probs = matrix(NA, n_obs, K)
@@ -421,7 +441,7 @@ gibbs_SFM_skew_n <- function(y,
   }
   colnames(mcmc_result)[ncol(mcmc_result)] = "loglik"
   
-  return(mcmc_result)
+  sfm_draws(mcmc_result, counts, concentration, n_obs)
 }
 
 #' @keywords internal
@@ -463,6 +483,8 @@ gibbs_SFM_shifted_poisson <- function(y,
   
   kappa_m = rep(0,K)
   lambda_m = rep(1,K)
+  counts = matrix(NA_integer_, nb_iter, K)
+  concentration = numeric(nb_iter)
   
   ## Sample lamda and S for each component, k=1,...,k
   for(m in 1:nb_iter){
@@ -473,6 +495,8 @@ gibbs_SFM_shifted_poisson <- function(y,
     
     ## sample component proportion
     e0 = draw_e0(e0, a0, 1/A0, counts = N)[[1]]
+    counts[m, ] = as.integer(N)
+    concentration[m] = e0
     eta[m, ] = rdirichlet(1, e0 + N) 
     
     for (k in 1:K){
@@ -538,7 +562,7 @@ gibbs_SFM_shifted_poisson <- function(y,
   colnames(mcmc)[ncol(mcmc)] = "loglik"
   
   # Return output   
-  return(mcmc)
+  sfm_draws(mcmc, counts, concentration, n_obs, zero_inflated)
 }
 
 # Gibbs sampler for the negative binomial
@@ -592,6 +616,8 @@ gibbs_SFM_neg_binomial <- function(y,
   batch_proposals = rep(0, K)
   
   e0 = a0 / A0
+  counts = matrix(NA_integer_, nb_iter, K)
+  concentration = numeric(nb_iter)
   
   # initial value for the parameters
   mu_m[mu_m == 0] = mu_max / 2
@@ -606,6 +632,8 @@ gibbs_SFM_neg_binomial <- function(y,
     
     ## sample component proportion
     e0 = draw_e0(e0, a0, 1/A0, counts = N)[[1]]
+    counts[m, ] = as.integer(N)
+    concentration[m] = e0
     eta[m, ] = rdirichlet(1, e0 + N) 
     
     for (k in 1:K){
@@ -680,7 +708,7 @@ gibbs_SFM_neg_binomial <- function(y,
   colnames(mcmc)[ncol(mcmc)] = "loglik"
 
   # Return output   
-  return(mcmc)
+  sfm_draws(mcmc, counts, concentration, n_obs, zero_inflated)
 }
 
 # Shifted negative binomial
@@ -730,6 +758,8 @@ gibbs_SFM_shifted_neg_binomial <- function(y,
   batch_proposals = rep(0, K)
   
   e0 = a0/A0
+  counts = matrix(NA_integer_, nb_iter, K)
+  concentration = numeric(nb_iter)
   
   # initial value for the parameters
   kappa_m = rep(0, K)
@@ -793,6 +823,8 @@ gibbs_SFM_shifted_neg_binomial <- function(y,
 
     # Ordering
     order_k = order(kappa_m)
+    counts[m, ] = as.integer(N[order_k])
+    concentration[m] = e0
     kappa_m = kappa_m[order_k]
     mu_m = mu_m[order_k]
     r_tilde_m = r_tilde_m[order_k]
@@ -852,7 +884,7 @@ gibbs_SFM_shifted_neg_binomial <- function(y,
   colnames(mcmc)[ncol(mcmc)] = "loglik"
   if (print) print(accept/nb_iter)
   # Return output   
-  return(mcmc)
+  sfm_draws(mcmc, counts, concentration, n_obs, zero_inflated)
 }
 
 #' @keywords internal

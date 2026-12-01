@@ -403,7 +403,11 @@ test_that("all samplers update collapsed concentration before refreshing weights
              priors = check_priors(list(), distribution, 0:5), print = FALSE)
     arguments = arguments[names(arguments) %in% names(formals(sampler))]
     set.seed(17)
-    do.call(sampler, arguments)
+    draws = do.call(sampler, arguments)
+    rows = if (distribution == "normal") 2:3 else 1:3
+    expect_equal(attr(draws, "alpha")[rows], rep(0.2, length(rows)))
+    expect_equal((attr(draws, "N")[rows, , drop = FALSE] + 0.2) / 6.4,
+           draws[rows, c("eta1", "eta2"), drop = FALSE])
     expect_equal(updates, rep(c("concentration", "weights"), 3 - (distribution == "normal")))
   }
 })

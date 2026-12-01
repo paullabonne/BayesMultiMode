@@ -39,6 +39,8 @@
 #'  \item{data}{Same as argument.}
 #'  \item{mcmc}{Matrix of MCMC draws where the rows corresponding to burnin have been discarded;}
 #'  \item{mcmc_all}{Matrix of MCMC draws.}
+#'  \item{N_all, N}{Component allocation counts aligned with the weight columns, before and after burn-in.}
+#'  \item{alpha_all, alpha}{SFM Dirichlet concentration draws before and after burn-in.}
 #'  \item{loglik}{Log likelihood at each MCMC draw.}
 #'  \item{K}{Storage width, including the structural-zero component if enabled. For telescoping this is the cap, not a draw of the count.}
 #'  \item{state_all, state}{For telescoping, matrices of total count (`K`), occupied count (`Kplus`) and concentration, before and after burn-in. Neither count is a count of modes.}
@@ -303,7 +305,10 @@ bayes_fit <- function(data,
     fit$weight_model <- weight_model
     fit$K_prior <- K_prior
     fit$state_all <- chain$state
-    fit$state <- chain$state[seq.int(burnin + 1L, nb_iter), , drop = FALSE]
+    retained <- seq.int(burnin + 1L, nb_iter)
+    fit$state <- chain$state[retained, , drop = FALSE]
+    fit$N_all <- chain$N
+    fit$N <- chain$N[retained, , drop = FALSE]
     fit$cap_mass <- mean(fit$state[, "K"] == K)
     return(fit)
   }
@@ -318,6 +323,8 @@ bayes_fit <- function(data,
                     zero_inflated = zero_inflated)
   
   # extract loglik from mcmc
+  counts <- attr(mcmc, "N")
+  concentration_draws <- attr(mcmc, "alpha")
   ll_id = which(colnames(mcmc) == "loglik")
   loglik = mcmc[,ll_id]
   mcmc = mcmc[,-ll_id]
@@ -328,6 +335,11 @@ bayes_fit <- function(data,
                                dist = dist,
                                dist_type = dist_type,
                                loglik = loglik)
+  retained <- seq.int(burnin + 1L, nb_iter)
+  BayesMixture$N_all <- counts
+  BayesMixture$N <- counts[retained, , drop = FALSE]
+  BayesMixture$alpha_all <- concentration_draws
+  BayesMixture$alpha <- concentration_draws[retained]
   if (zero_inflated) {
     BayesMixture$zero_inflated = TRUE
     BayesMixture$count_K = K

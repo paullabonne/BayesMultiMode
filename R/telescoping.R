@@ -167,6 +167,7 @@ gibbs_telescoping <- function(data, cap, initial, iterations, family, model,
   fields <- c("eta", family$fields)
   columns <- unlist(lapply(fields, paste0, seq_len(cap)), use.names = FALSE)
   draws <- matrix(NA_real_, iterations, length(columns), dimnames = list(NULL, columns))
+  allocation_counts <- matrix(0L, iterations, cap, dimnames = list(NULL, paste0("eta", seq_len(cap))))
   state <- matrix(NA_real_, iterations, 3, dimnames = list(NULL, c("K", "Kplus", "concentration")))
   loglik <- numeric(iterations)
   concentration <- if (is.null(fixed)) 1 else fixed
@@ -204,10 +205,11 @@ gibbs_telescoping <- function(data, cap, initial, iterations, family, model,
         !is.finite(density$loglik) || sum(counts) != length(data)) stop("Invalid telescoping draw.")
     slots <- outer(seq_len(total), (seq_along(fields) - 1L) * cap, `+`)
     draws[iteration, as.vector(slots)] <- as.vector(saved)
+    allocation_counts[iteration, seq_len(occupied)] <- as.integer(counts)
     state[iteration, ] <- c(total, occupied, concentration)
     loglik[iteration] <- density$loglik
     if (print && iteration %% max(1, round(iterations / 10)) == 0)
       cat(100 * iteration / iterations, "% draws finished\n")
   }
-  list(draws = draws, state = state, loglik = loglik)
+  list(draws = draws, state = state, loglik = loglik, N = allocation_counts)
 }

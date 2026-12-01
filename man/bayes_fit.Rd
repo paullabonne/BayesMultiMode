@@ -71,6 +71,8 @@ A list of class \code{bayes_mixture} containing:
 \item{data}{Same as argument.}
 \item{mcmc}{Matrix of MCMC draws where the rows corresponding to burnin have been discarded;}
 \item{mcmc_all}{Matrix of MCMC draws.}
+\item{N_all, N}{Component allocation counts aligned with the weight columns, before and after burn-in.}
+\item{alpha_all, alpha}{SFM Dirichlet concentration draws before and after burn-in.}
 \item{loglik}{Log likelihood at each MCMC draw.}
 \item{K}{Storage width, including the structural-zero component if enabled. For telescoping this is the cap, not a draw of the count.}
 \item{state_all, state}{For telescoping, matrices of total count (\code{K}), occupied count (\code{Kplus}) and concentration, before and after burn-in. Neither count is a count of modes.}

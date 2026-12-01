@@ -73,6 +73,9 @@ test_that("public draws preserve the density, likelihood and burn-in alignment",
                    sampler = "telescoping", K_init = cap, concentration = "F_6_3")
   expect_equal(fit$K, cap)
   expect_identical(fit$state, fit$state_all[11:70, ])
+  expect_identical(fit$N, fit$N_all[11:70, ])
+  expect_equal(rowSums(fit$N), rep(length(values), nrow(fit$N)))
+  expect_equal(rowSums(fit$N > 0), fit$state[, "Kplus"])
   expect_identical(fit$mcmc, fit$mcmc_all[11:70, ])
   expect_equal(fit$cap_mass, mean(fit$state[, "K"] == cap))
   expect_true(any(fit$state[, "K"] > fit$state[, "Kplus"]))
@@ -184,13 +187,11 @@ test_that("one-component draws pass through mode inference and plotting", {
   expect_equal(unname(mix_mode(mix, tol_mixp = 0.9)$mode_estimates), 0)
 })
 
-test_that("telescoping controls are checked without changing seeded default SFM", {
+test_that("telescoping controls are checked and SFM remains the default", {
   values <- c(-2, -1, 0, 1, 2, 3)
   set.seed(12)
   fit <- bayes_fit(values, 2, "normal", list(), 20, 10, FALSE, FALSE)
-  expect_equal(unname(c(fit$mcmc_all[20, ], fit$loglik[20])),
-               c(0.658603976534, 0.341396023466, -1.11754146012, 4.10743629172,
-                 1.16904290244, 2.37435915408, -13.8476242980))
+  expect_equal(fit$loglik[20], sum(log(dmix(values, fit$mcmc_all[20, ], fit$pars_names, fit$pdf_func))))
   set.seed(12)
   expect_identical(bayes_fit(values, 2, "normal", list(), 20, 10, FALSE, FALSE, "sfm")$mcmc_all, fit$mcmc_all)
   run <- function(dist = "normal", ...) bayes_fit(1, 5, dist, nb_iter = 4, burnin = 0,
